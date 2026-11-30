@@ -202,3 +202,9 @@ body:has(.adm){background:#fff}
 .adm .cp-prop{display:block;margin-top:.35rem;font-size:.85rem;color:var(--olive)}
 .adm .cp-prop a{text-decoration:underline;text-underline-offset:3px}
 .adm .cp-acts{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap}
+/* recuperar y cambiar contraseña */
+.adm .adm-link{font:inherit;font-size:.88rem;background:none;border:0;padding:.2rem 0;color:var(--olive);text-decoration:underline;text-underline-offset:3px;cursor:pointer;justify-self:start}
+.adm .adm-link:hover{color:var(--ink)}
+.adm .adm-help{color:var(--muted);font-size:.92rem;margin:0}
+.adm .adm-sidebtn{font:inherit;font-size:.93rem;display:flex;align-items:center;gap:.7rem;width:100%;text-align:left;background:none;border:0;border-radius:9px;padding:.55rem .7rem;color:#3D4433;cursor:pointer;transition:background .15s,color .15s}
+.adm .adm-sidebtn:hover{background:#ECEEE6;color:var(--ink)}

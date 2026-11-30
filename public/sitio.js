@@ -1,5 +1,7 @@
 /* Comportamiento del sitio público de EMUNÁ. Cada bloque se activa solo si su sección está en la página. */
 (function () {
+/* enlace de "Olvidé mi contraseña": si Supabase lo manda a cualquier página del sitio, lo llevamos al panel */
+if(/type=recovery/.test(location.hash)&&location.pathname!=="/admin"){location.replace("/admin"+location.hash);return}
 const $=s=>document.querySelector(s),$$=s=>document.querySelectorAll(s);
 const still=matchMedia("(prefers-reduced-motion:reduce)").matches;
 const WA=($(".wa-f")||{}).href||"";
