@@ -4,6 +4,8 @@ import { createClient } from '@supabase/supabase-js';
 import { ROLES, canLogin } from '@/lib/roles';
 import { money, totals, statusLabel } from '@/lib/proposals';
 import Proposals from './Proposals';
+// Si se llega desde el email de "Olvidé mi contraseña", la dirección trae type=recovery
+const FROM_RECOVERY = typeof window !== 'undefined' && /type=recovery/.test(window.location.hash);
 const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
 const STATUS = ['nuevo', 'contactado', 'propuesta enviada', 'perdido'];
 const WON = ['ganado', 'propuesta aceptada'];
@@ -13,6 +15,7 @@ const F = ({ label, full, children }) => <label className={'l' + (full ? ' full'
 
 const ICONS = {
   prospectos: 'M15 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 3 17.5V19M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M19 8v6M16 11h6',
+  clave: 'M7.5 15.5a4 4 0 1 1 5.6-5.6L20 3M17 6l2 2M15 8l2 2',
   clientes: 'M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M20 19v-1.5a3.5 3.5 0 0 0-2.5-3.3M15.5 4.2a3.5 3.5 0 0 1 0 6.6',
   propuestas: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4',
   embudo: 'M3 4h18l-7 8.5V19l-4 2v-8.5z',
@@ -25,32 +28,82 @@ const ICONS = {
 const Icon = ({ name }) => <svg className="adm-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name]} /></svg>;
 
 function Login({ notice }) {
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(''), [mode, setMode] = useState('login'), [busy, setBusy] = useState(false);
   const go = async e => {
     e.preventDefault(); const f = new FormData(e.currentTarget);
     const { error } = await sb.auth.signInWithPassword({ email: f.get('email'), password: f.get('password') });
     if (error) setErr('Email o contraseña incorrectos.');
   };
+  const forgot = async e => {
+    e.preventDefault(); setBusy(true); setErr('');
+    const email = new FormData(e.currentTarget).get('email');
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/admin` });
+    setBusy(false);
+    if (error) return setErr(/rate|seconds|limit/i.test(error.message) ? 'Ya te mandamos un enlace hace poco. Esperá unos minutos y probá de nuevo.' : 'No pudimos enviar el email. Probá de nuevo en un momento.');
+    setMode('sent');
+  };
   return (
     <div className="adm adm-login">
       <h1 style={{ marginBottom: '1.5rem' }}><img src="/logo-horizontal.svg" alt="EMUNÁ" width="164" height="48" style={{ display: 'block' }} /></h1>
-      <form className="panel f" onSubmit={go} style={{ gridTemplateColumns: '1fr' }}>
+      {mode === 'login' && <form className="panel f" onSubmit={go} style={{ gridTemplateColumns: '1fr' }}>
         <F label="Email"><input name="email" type="email" required autoComplete="email" /></F>
         <F label="Contraseña"><input name="password" type="password" required autoComplete="current-password" /></F>
         {(err || notice) && <small style={{ color: '#B3402A' }}>{err || notice}</small>}
         <button className="btn">Entrar al panel</button>
+        <button type="button" className="adm-link" onClick={() => { setErr(''); setMode('forgot'); }}>¿Olvidaste tu contraseña?</button>
+      </form>}
+      {mode === 'forgot' && <form className="panel f" onSubmit={forgot} style={{ gridTemplateColumns: '1fr' }}>
+        <h3>Recuperar contraseña</h3>
+        <p className="adm-help">Escribí el email con el que entrás al panel y te mandamos un enlace para elegir una contraseña nueva.</p>
+        <F label="Email"><input name="email" type="email" required autoComplete="email" /></F>
+        {err && <small style={{ color: '#B3402A' }}>{err}</small>}
+        <button className="btn" disabled={busy}>{busy ? 'Enviando…' : 'Enviarme el enlace'}</button>
+        <button type="button" className="adm-link" onClick={() => { setErr(''); setMode('login'); }}>Volver al ingreso</button>
+      </form>}
+      {mode === 'sent' && <div className="panel">
+        <h3>Revisá tu email</h3>
+        <p className="adm-help">Si ese email tiene acceso al panel, te llega un enlace para elegir una contraseña nueva. Puede tardar unos minutos; revisá también la carpeta de spam.</p>
+        <button type="button" className="adm-link" onClick={() => setMode('login')}>Volver al ingreso</button>
+      </div>}
+    </div>
+  );
+}
+
+// Pantalla para elegir una contraseña nueva (después del enlace del email, o desde "Cambiar contraseña")
+function NewPassword({ onDone, onCancel }) {
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const save = async e => {
+    e.preventDefault(); const f = new FormData(e.currentTarget), p1 = f.get('p1'), p2 = f.get('p2');
+    if (p1.length < 8) return setErr('Usá al menos 8 caracteres.');
+    if (p1 !== p2) return setErr('Las dos contraseñas no coinciden.');
+    setBusy(true); setErr('');
+    const { error } = await sb.auth.updateUser({ password: p1 });
+    setBusy(false);
+    if (error) return setErr(/different|same/i.test(error.message) ? 'Elegí una contraseña distinta a la anterior.' : 'No pudimos guardar la contraseña. Si el enlace venció, pedí uno nuevo desde el ingreso.');
+    onDone();
+  };
+  return (
+    <div className="adm adm-login">
+      <h1 style={{ marginBottom: '1.5rem' }}><img src="/logo-horizontal.svg" alt="EMUNÁ" width="164" height="48" style={{ display: 'block' }} /></h1>
+      <form className="panel f" onSubmit={save} style={{ gridTemplateColumns: '1fr' }}>
+        <h3>Elegí tu contraseña nueva</h3>
+        <F label="Contraseña nueva (mínimo 8 caracteres)"><input name="p1" type="password" required minLength={8} autoComplete="new-password" /></F>
+        <F label="Repetila"><input name="p2" type="password" required minLength={8} autoComplete="new-password" /></F>
+        {err && <small style={{ color: '#B3402A' }}>{err}</small>}
+        <button className="btn" disabled={busy}>{busy ? 'Guardando…' : 'Guardar contraseña'}</button>
+        {onCancel && <button type="button" className="adm-link" onClick={onCancel}>Cancelar</button>}
       </form>
     </div>
   );
 }
 
 export default function Admin() {
-  const [session, setSession] = useState(null), [ready, setReady] = useState(false), [tab, setTab] = useState('prospectos'), [menu, setMenu] = useState(false);
+  const [session, setSession] = useState(null), [ready, setReady] = useState(false), [tab, setTab] = useState('prospectos'), [menu, setMenu] = useState(false), [recovery, setRecovery] = useState(FROM_RECOVERY);
   const [clients, setClients] = useState([]), [props, setProps] = useState([]), [cases, setCases] = useState([]), [msg, setMsg] = useState('');
   const [role, setRole] = useState(null), [notice, setNotice] = useState(''), [users, setUsers] = useState([]);
   useEffect(() => {
     sb.auth.getSession().then(({ data }) => { setSession(data.session); if (!data.session) setReady(true); });
-    const { data: l } = sb.auth.onAuthStateChange((_, s) => setSession(s));
+    const { data: l } = sb.auth.onAuthStateChange((ev, s) => { setSession(s); if (ev === 'PASSWORD_RECOVERY') setRecovery(true); });
     return () => l.subscription.unsubscribe();
   }, []);
   // Solo los roles habilitados (hoy, administradores) pueden quedarse logueados.
@@ -73,6 +126,7 @@ export default function Admin() {
   useEffect(() => { if (session && role) { load(); loadUsers(); } }, [session, role]);
   const flash = t => { setMsg(t); setTimeout(() => setMsg(''), 4000); };
   if (!ready) return null;
+  if (recovery && session) return <NewPassword onDone={() => { setRecovery(false); window.history.replaceState(null, '', '/admin'); flash('Listo, tu contraseña quedó cambiada.'); }} onCancel={FROM_RECOVERY ? null : () => setRecovery(false)} />;
   if (!session || !role) return <Login notice={notice} />;
 
   const addUser = async e => {
@@ -160,6 +214,7 @@ export default function Admin() {
         </nav>
         <div className="adm-sidefoot">
           <a href="/" target="_blank" rel="noopener noreferrer"><Icon name="sitio" /><span>Ver sitio</span></a>
+          <button className="adm-sidebtn" onClick={() => { setMenu(false); setRecovery(true); }}><Icon name="clave" /><span>Cambiar contraseña</span></button>
           <div className="adm-user">
             <span className="adm-avatar" aria-hidden="true">{email.slice(0, 1).toUpperCase()}</span>
             <span className="adm-email" title={email}>{email}<small>{ROLES[role]?.label}</small></span>
